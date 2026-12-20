@@ -33,6 +33,7 @@ import xyz.jonesdev.sonar.common.protocol.SonarPacketEncoder;
 import xyz.jonesdev.sonar.common.protocol.SonarPacketListener;
 import xyz.jonesdev.sonar.common.protocol.packets.play.TransferPacket;
 import xyz.jonesdev.sonar.common.statistics.GlobalSonarStatistics;
+import xyz.jonesdev.sonar.common.util.EaglerUtil;
 import xyz.jonesdev.sonar.common.util.ProtocolUtil;
 import xyz.jonesdev.sonar.common.util.exception.QuietDecoderException;
 
@@ -103,7 +104,7 @@ public abstract class VerificationHandler implements SonarPacketListener {
         Sonar.get0().getConfig().getMessagesConfig().getString("verification.logs.failed")
           .replace("<username>", user.getUsername())
           .replace("<ip>", Sonar.get0().getConfig().formatAddress(user.getInetAddress()))
-          .replace("<protocol>", user.getProtocolVersion().getName())
+          .replace("<protocol>", EaglerUtil.formatProtocol(user.getProtocolVersion(), user.isEagler()))
           .replace("<reason>", reason));
     }
 
@@ -133,7 +134,7 @@ public abstract class VerificationHandler implements SonarPacketListener {
           Sonar.get0().getConfig().getMessagesConfig().getString("verification.logs.blacklisted")
             .replace("<username>", user.getUsername())
             .replace("<ip>", Sonar.get0().getConfig().formatAddress(user.getInetAddress()))
-            .replace("<protocol>", user.getProtocolVersion().getName()));
+            .replace("<protocol>", EaglerUtil.formatProtocol(user.getProtocolVersion(), user.isEagler())));
       }
     }
 

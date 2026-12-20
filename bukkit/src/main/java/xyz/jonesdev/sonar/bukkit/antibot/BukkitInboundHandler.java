@@ -18,6 +18,7 @@
 package xyz.jonesdev.sonar.bukkit.antibot;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.DecoderException;
@@ -28,10 +29,13 @@ import xyz.jonesdev.sonar.common.protocol.SonarPacket;
 import xyz.jonesdev.sonar.common.protocol.SonarPacketRegistry;
 import xyz.jonesdev.sonar.common.protocol.packets.handshake.HandshakePacket;
 import xyz.jonesdev.sonar.common.protocol.packets.login.LoginStartPacket;
+import xyz.jonesdev.sonar.common.util.EaglerUtil;
 import xyz.jonesdev.sonar.common.util.ProtocolUtil;
 import xyz.jonesdev.sonar.common.util.exception.QuietDecoderException;
 
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.util.Objects;
 
 import static xyz.jonesdev.sonar.api.antibot.ChannelPipelines.SONAR_INBOUND_HANDLER;
@@ -128,7 +132,9 @@ final class BukkitInboundHandler extends InboundHandlerAdapter {
         }
       } else if (packet instanceof LoginStartPacket) {
         final LoginStartPacket loginStart = (LoginStartPacket) packet;
-        final InetSocketAddress socketAddress = (InetSocketAddress) ctx.channel().remoteAddress();
+        final InetSocketAddress socketAddress = EaglerUtil.isEaglerConnection(ctx.channel())
+          ? getEaglerAddress(ctx.channel())
+          : (InetSocketAddress) ctx.channel().remoteAddress();
         // We've done our job - deject this pipeline
         ctx.pipeline().remove(this);
         // Let Sonar process the login packet
@@ -150,5 +156,56 @@ final class BukkitInboundHandler extends InboundHandlerAdapter {
     } else {
       ctx.fireChannelRead(msg);
     }
+  }
+
+  // The network manager class and its address field; resolved once the first Eagler player connects
+  private static volatile Class<?> networkManagerClass;
+  private static volatile Field networkManagerAddressField;
+
+  /**
+   * EaglerXServer does not change the address of the channel itself. If forward_ip is enabled,
+   * it instead writes the real IP address of the player into the network manager ("packet_handler").
+   * Just like EaglerXServer, we use the first field of type SocketAddress to read it.
+   *
+   * @return the address of the Eagler player, or the channel's address if it is unavailable
+   */
+  private static @NotNull InetSocketAddress getEaglerAddress(final @NotNull Channel channel) {
+    final Object networkManager = channel.pipeline().get("packet_handler");
+    if (networkManager != null) {
+      try {
+        final Field field = getAddressField(networkManager.getClass());
+        final Object address = field != null ? field.get(networkManager) : null;
+        if (address instanceof InetSocketAddress) {
+          return (InetSocketAddress) address;
+        }
+      } catch (IllegalAccessException | RuntimeException ignored) {
+        // Fall back to the address of the channel
+      }
+    }
+    return (InetSocketAddress) channel.remoteAddress();
+  }
+
+  private static Field getAddressField(final @NotNull Class<?> clazz) {
+    if (networkManagerClass != clazz) {
+      synchronized (BukkitInboundHandler.class) {
+        if (networkManagerClass != clazz) {
+          Field found = null;
+          search:
+          for (Class<?> current = clazz; current != null && current != Object.class;
+               current = current.getSuperclass()) {
+            for (final Field field : current.getDeclaredFields()) {
+              if (SocketAddress.class.isAssignableFrom(field.getType())) {
+                field.setAccessible(true);
+                found = field;
+                break search;
+              }
+            }
+          }
+          networkManagerAddressField = found;
+          networkManagerClass = clazz;
+        }
+      }
+    }
+    return networkManagerAddressField;
   }
 }

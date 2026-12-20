@@ -46,6 +46,11 @@ public interface SonarUser {
 
   boolean isGeyser();
 
+  /**
+   * @return whether the player is connecting using an Eaglercraft (browser) client through EaglerXServer
+   */
+  boolean isEagler();
+
   @Nullable String getHostname();
 
   /**

@@ -39,6 +39,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static xyz.jonesdev.sonar.api.antibot.ChannelPipelines.*;
 import static xyz.jonesdev.sonar.common.protocol.SonarPacketPreparer.*;
@@ -46,6 +47,8 @@ import static xyz.jonesdev.sonar.common.protocol.SonarPacketPreparer.*;
 @AllArgsConstructor
 @RequiredArgsConstructor
 public abstract class InboundHandlerAdapter extends ChannelInboundHandlerAdapter {
+  private static final AtomicBoolean WARNED_EAGLER_REVERSE_PROXY = new AtomicBoolean();
+
   protected @Nullable String username;
   protected ProtocolVersion protocolVersion;
   protected @Nullable String handshakeHostname;
@@ -99,6 +102,17 @@ public abstract class InboundHandlerAdapter extends ChannelInboundHandlerAdapter
     final InetAddress inetAddress = socketAddress.getAddress();
     ctx.pipeline().get(InboundHandler.class).setInetAddress(inetAddress);
 
+    final boolean eagler = EaglerUtil.isEaglerConnection(ctx.channel());
+    // All IP-based features (rate-limiting, blacklist, max online per IP, ...) would otherwise
+    // treat every single Eagler player as the same player.
+    if (eagler && EaglerUtil.isLikelyReverseProxyAddress(inetAddress)
+      && !WARNED_EAGLER_REVERSE_PROXY.getAndSet(true)) {
+      Sonar.get0().getLogger().warn("An EaglercraftX player connected from {}, which looks like the address of a "
+          + "reverse proxy. Enable forward_ip in the EaglerXServer listener config so Sonar can see the real "
+          + "IP address of Eagler players; otherwise, all of them share the same IP address.",
+        Sonar.get0().getConfig().formatAddress(inetAddress));
+    }
+
     // Check if Sonar is already verifying a player with the same IP address
     if (Sonar.get0().getAntiBot().getConnected().containsKey(inetAddress)) {
       customDisconnect(ctx.channel(), alreadyVerifying, protocolVersion);
@@ -135,9 +149,10 @@ public abstract class InboundHandlerAdapter extends ChannelInboundHandlerAdapter
       return;
     }
 
-    // Completely skip EaglercraftX connections if configured
-    if (EaglerUtil.isEaglerConnection(ctx.channel())
-      && !Sonar.get0().getConfig().getVerification().isCheckEagler()) {
+    // Completely skip EaglercraftX connections if configured.
+    // Legacy clients translated by EaglerXRewind are always skipped, as their packets are translated.
+    if (eagler && (!Sonar.get0().getConfig().getVerification().isCheckEagler()
+      || EaglerUtil.isRewindConnection(ctx.channel()))) {
       initialLogin(ctx.channel(), inetAddress, initialLoginAction);
       return;
     }
@@ -156,7 +171,7 @@ public abstract class InboundHandlerAdapter extends ChannelInboundHandlerAdapter
     }
 
     // Remove all other pipelines that could still mess up something
-    rewriteProtocol(ctx, channelRemovalListener);
+    rewriteProtocol(ctx, channelRemovalListener, eagler);
 
     // Queue the connection for further processing
     Sonar.get0().getAntiBot().getQueue().getPlayers().compute(inetAddress, (__, runnable) -> {
@@ -168,7 +183,7 @@ public abstract class InboundHandlerAdapter extends ChannelInboundHandlerAdapter
       }
 
       // Create an instance for the user and let the verification handler take over the channel
-      return () -> new UserWrapper(ctx, inetAddress, protocolVersion, username, fingerprint, geyser,
+      return () -> new UserWrapper(ctx, inetAddress, protocolVersion, username, fingerprint, geyser, eagler,
         handshakeHostname);
     });
   }
@@ -195,8 +210,19 @@ public abstract class InboundHandlerAdapter extends ChannelInboundHandlerAdapter
    * Removes all pipelines and rewrites them using our custom handlers
    */
   private static void rewriteProtocol(final @NotNull ChannelHandlerContext ctx,
-                                      final @Nullable RemovalListener removalListener) {
+                                      final @Nullable RemovalListener removalListener,
+                                      final boolean eagler) {
+    // EaglerXServer tunnels the Minecraft protocol through WebSockets. Every handler up to (and including)
+    // its handshake handler belongs to that transport (TLS, HTTP, WebSocket, Eagler codecs) and must stay.
+    // Only the handlers of the platform that come after it are replaced, just like EaglerXServer does itself.
+    // The Eagler handshake handler is always present at this point, since it is only removed
+    // after the client has received the LoginSuccess packet.
+    boolean eaglerTransport = eagler && ctx.pipeline().get(EaglerUtil.H_EAGLER_HANDSHAKE) != null;
     for (final Map.Entry<String, ChannelHandler> entry : ctx.pipeline()) {
+      if (eaglerTransport) {
+        eaglerTransport = !entry.getKey().equals(EaglerUtil.H_EAGLER_HANDSHAKE);
+        continue;
+      }
       // Don't accidentally remove Sonar's handlers
       if (entry.getKey().startsWith("sonar")
         // Don't remove floodgate's pipelines

@@ -197,8 +197,11 @@ verification:
   # This feature is experimental and might cause issues
   # If this is disabled, Bedrock players will be skipped
   check-geyser-players: false
-  # Should Sonar also check EaglercraftX players?
-  # This feature is experimental and might cause issues
+  # Should Sonar also check Eaglercraft (browser) players connecting through EaglerXServer?
+  # EaglercraftX 1.8 and Eaglercraft 1.12.2 players go through the same checks as Java players.
+  # Eaglercraft 1.5.2 players (EaglerXRewind) are always skipped, as their packets are translated.
+  # If EaglerXServer is behind a reverse proxy (nginx, Caddy, Cloudflare, ...), enable forward_ip
+  # in its listener config; otherwise, all Eagler players share the same IP address.
   check-eagler-players: false
   # The time since the player stopped sending packets before disconnecting
   # (This value represents the time in milliseconds: 1 second = 1000 milliseconds)

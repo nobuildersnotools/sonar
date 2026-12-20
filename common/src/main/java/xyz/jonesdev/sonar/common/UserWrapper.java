@@ -40,6 +40,7 @@ import xyz.jonesdev.sonar.common.protocol.SonarPacketPreparer;
 import xyz.jonesdev.sonar.common.protocol.SonarPacketRegistry;
 import xyz.jonesdev.sonar.common.protocol.packets.play.DisconnectPacket;
 import xyz.jonesdev.sonar.common.statistics.GlobalSonarStatistics;
+import xyz.jonesdev.sonar.common.util.EaglerUtil;
 import xyz.jonesdev.sonar.common.util.ProtocolUtil;
 import xyz.jonesdev.sonar.common.verification.LoginHandler;
 
@@ -48,7 +49,7 @@ import java.net.InetAddress;
 import static xyz.jonesdev.sonar.api.antibot.ChannelPipelines.*;
 
 @Getter
-@ToString(of = {"protocolVersion", "inetAddress", "hostname", "geyser"})
+@ToString(of = {"protocolVersion", "inetAddress", "hostname", "geyser", "eagler"})
 public final class UserWrapper implements SonarUser {
   @Accessors(fluent = true)
   private final Channel channel;
@@ -57,6 +58,7 @@ public final class UserWrapper implements SonarUser {
   private final String fingerprint;
   private final String username;
   private final boolean geyser;
+  private final boolean eagler;
   private final @Nullable String hostname;
   private final SystemTimer loginTimer;
   @Setter
@@ -68,6 +70,7 @@ public final class UserWrapper implements SonarUser {
                      final @NotNull String username,
                      final @NotNull String fingerprint,
                      final boolean geyser,
+                     final boolean eagler,
                      final @Nullable String hostname) {
     this.channel = ctx.channel();
     this.inetAddress = inetAddress;
@@ -75,6 +78,7 @@ public final class UserWrapper implements SonarUser {
     this.username = username;
     this.fingerprint = fingerprint;
     this.geyser = geyser;
+    this.eagler = eagler;
     this.hostname = hostname;
     this.loginTimer = new SystemTimer();
 
@@ -87,7 +91,7 @@ public final class UserWrapper implements SonarUser {
         Sonar.get0().getConfig().getMessagesConfig().getString("verification.logs.connection")
           .replace("<username>", username)
           .replace("<ip>", Sonar.get0().getConfig().formatAddress(inetAddress))
-          .replace("<protocol>", protocolVersion.getName()));
+          .replace("<protocol>", EaglerUtil.formatProtocol(protocolVersion, eagler)));
     }
 
     // Call the VerifyJoinEvent for external API usage
@@ -101,7 +105,8 @@ public final class UserWrapper implements SonarUser {
       }
 
       // How? Is there some kind of de-sync or race condition?
-      if (channel.pipeline().context(SONAR_FRAME_ENCODER) != null) {
+      // Eagler channels don't use Sonar's frame encoder, so check for the packet encoder instead.
+      if (channel.pipeline().context(eagler ? SONAR_PACKET_ENCODER : SONAR_FRAME_ENCODER) != null) {
         channel.close(); // Nope ¯\_(ツ)_/¯
         return;
       }
@@ -109,14 +114,21 @@ public final class UserWrapper implements SonarUser {
       // Mark the player as connected by caching them in a map of verifying players
       Sonar.get0().getAntiBot().getConnected().compute(inetAddress, (__, v) -> true);
 
+      // EaglerXServer sends every packet in its own WebSocket frame without a length prefix.
+      // Its handlers already take care of framing, so we must not add our own frame encoder/decoder.
+      // Our packet encoder/decoder are added after the Eagler handlers, which is necessary
+      // for EaglerXServer to intercept the LoginSuccess packet and finish its own handshake.
+      if (!eagler) {
+        channel.pipeline().addFirst(SONAR_FRAME_ENCODER, MinecraftVarIntLengthEncoder.INSTANCE);
+        channel.pipeline().addFirst(SONAR_FRAME_DECODER, new MinecraftVarInt21FrameDecoder());
+      }
+
       // Replace normal encoder to allow custom packets
       final SonarPacketEncoder newEncoder = new SonarPacketEncoder(protocolVersion);
-      channel.pipeline().addFirst(SONAR_FRAME_ENCODER, MinecraftVarIntLengthEncoder.INSTANCE);
       channel.pipeline().addLast(SONAR_PACKET_ENCODER, newEncoder);
 
       // Replace normal decoder to allow custom packets
       final SonarPacketDecoder newDecoder = new SonarPacketDecoder(protocolVersion);
-      channel.pipeline().addFirst(SONAR_FRAME_DECODER, new MinecraftVarInt21FrameDecoder());
       channel.pipeline().addLast(SONAR_PACKET_DECODER, newDecoder);
 
       // We're sending the LoginSuccess packet now
