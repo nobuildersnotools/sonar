@@ -26,12 +26,14 @@ import xyz.jonesdev.sonar.common.protocol.SonarPacketDecoder;
 import xyz.jonesdev.sonar.common.protocol.SonarPacketEncoder;
 import xyz.jonesdev.sonar.common.protocol.SonarPacketRegistry;
 import xyz.jonesdev.sonar.common.protocol.packets.configuration.FinishConfigurationPacket;
+import xyz.jonesdev.sonar.common.protocol.packets.configuration.KnownPacksPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.login.LoginAcknowledgedPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.play.ClientInformationPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.play.KeepAlivePacket;
 import xyz.jonesdev.sonar.common.protocol.packets.play.PluginMessagePacket;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
@@ -60,6 +62,7 @@ public final class LoginHandler extends VerificationHandler {
   }
 
   private boolean receivedClientInfo, receivedClientBrand, acknowledgedLogin;
+  private boolean waitingKnownPacks, waitingFinishConfiguration;
   private int expectedKeepAliveId = PRE_JOIN_KEEP_ALIVE_ID;
 
   @Override
@@ -92,7 +95,20 @@ public final class LoginHandler extends VerificationHandler {
       updateEncoderDecoderState(SonarPacketRegistry.CONFIG);
       // Perform the KeepAlive check now (config, not pre-config)
       user.write(PRE_JOIN_KEEP_ALIVE);
+    } else if (packet instanceof KnownPacksPacket) {
+      final List<KnownPacksPacket.KnownPack> knownPacks = ((KnownPacksPacket) packet).getKnownPacks();
+
+      // Make sure we are expecting a KnownPacks packet
+      checkState(waitingKnownPacks, "unexpected known packs");
+      // Vanilla clients only select the packs they actually have, which is the core pack of their version
+      checkState(knownPacks.size() == 1 && getVanillaKnownPacks(user.getProtocolVersion()).contains(knownPacks.get(0)),
+        "invalid known packs: " + knownPacks.size());
+
+      waitingKnownPacks = false;
+      writeConfiguration();
     } else if (packet instanceof FinishConfigurationPacket) {
+      // Make sure the client only finishes the configuration after we did
+      checkState(waitingFinishConfiguration, "unexpected finish configuration");
       // Update the encoder and decoder state because we're currently in the CONFIG state
       updateEncoderDecoderState(SonarPacketRegistry.GAME);
       if (!user.isGeyser()) {
@@ -134,6 +150,18 @@ public final class LoginHandler extends VerificationHandler {
 
   private void markAcknowledged() {
     acknowledgedLogin = true;
+    // Ask 1.20.5+ clients which data packs they know before sending them the registries.
+    // We don't check Geyser players since they are not connecting using a vanilla Java client.
+    if (!user.isGeyser() && user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_1_20_5)) {
+      user.write(getKnownPacksPacket(user.getProtocolVersion()));
+      waitingKnownPacks = true;
+    } else {
+      writeConfiguration();
+    }
+  }
+
+  private void writeConfiguration() {
+    waitingFinishConfiguration = true;
     // Write the new RegistrySync packets to the buffer
     for (final SonarPacket packet : getRegistryPackets(user.getProtocolVersion())) {
       user.delayedWrite(packet);

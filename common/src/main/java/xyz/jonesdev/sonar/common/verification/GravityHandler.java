@@ -30,6 +30,9 @@ import static xyz.jonesdev.sonar.api.config.SonarConfiguration.Verification.Game
 import static xyz.jonesdev.sonar.common.protocol.SonarPacketPreparer.*;
 
 public final class GravityHandler extends VerificationHandler {
+  // 1.21.4-1.21.10 clients stop waiting for the world to load after 60 ticks; since this timer
+  // is not perfectly in sync with the ClientTickEnd packets, we need to give the client some leeway.
+  private static final int CLIENT_LOAD_TIMEOUT_TICKS = 50;
 
   public GravityHandler(final @NotNull SonarUser user,
                         final @NotNull LoginHandler preJoinHandler) {
@@ -44,6 +47,9 @@ public final class GravityHandler extends VerificationHandler {
       Sonar.get0().getConfig().getVerification().getGravity().getTiming());
     this.enableCollisionsCheck = !user.isGeyser() && AntiBot.shouldPerform(
       Sonar.get0().getConfig().getVerification().getGravity().getCollisionTiming());
+    // 1.21.4+ clients don't move until they've let us know that they've loaded the world
+    this.enableLoadingCheck = !user.isGeyser()
+      && user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_1_21_4);
 
     // First, write the JoinGame packet to the buffer
     user.delayedWrite(joinGame);
@@ -96,10 +102,10 @@ public final class GravityHandler extends VerificationHandler {
   }
 
   private final LoginHandler preJoinHandler;
-  private final boolean enableGravityCheck, enableCollisionsCheck;
-  private boolean teleported, canFall, checkMovement, expectClientTick, expectTeleportPosRot;
+  private final boolean enableGravityCheck, enableCollisionsCheck, enableLoadingCheck;
+  private boolean teleported, canFall, checkMovement, expectClientTick, expectTeleportPosRot, playerLoaded;
   private double y, deltaY, blockHeight;
-  private int movementTick, tickWithoutMove, expectedTeleportId = FIRST_TELEPORT_ID;
+  private int movementTick, tickWithoutMove, clientTicks, expectedTeleportId = FIRST_TELEPORT_ID;
   private SetPlayerPositionRotationPacket lastPositionPacket;
 
   @Override
@@ -172,7 +178,16 @@ public final class GravityHandler extends VerificationHandler {
       // Pass these packets back to the login handler
       // TODO: recode this
       preJoinHandler.handle(packet);
+    } else if (packet instanceof PlayerLoadedPacket) {
+      if (enableLoadingCheck) {
+        // Only expect this packet to be sent once
+        checkState(!playerLoaded, "duplicate player loaded");
+        // The client cannot have loaded the world before being teleported into it
+        checkState(teleported, "loaded before teleport");
+      }
+      playerLoaded = true;
     } else if (packet instanceof ClientTickEndPacket) {
+      clientTicks++;
       lastPositionPacket = null;
       if (!expectClientTick) {
         // Is it impossible for the client to not move during the gravity check?
@@ -233,6 +248,11 @@ public final class GravityHandler extends VerificationHandler {
         user.write(welcomeMessage);
       }
       return;
+    }
+
+    // Vanilla clients don't tick (and therefore don't move) before they have loaded the world
+    if (enableLoadingCheck) {
+      checkState(hasClientLoaded(), "moved before loading: " + clientTicks);
     }
 
     // NaN would otherwise slip through the gravity and collision checks below
@@ -312,6 +332,12 @@ public final class GravityHandler extends VerificationHandler {
       // The player has collided with the blocks, go on to the next stage
       markSuccess();
     }
+  }
+
+  private boolean hasClientLoaded() {
+    // 1.21.11+ clients always send the PlayerLoaded packet before moving
+    return playerLoaded || (user.getProtocolVersion().lessThan(ProtocolVersion.MINECRAFT_1_21_11)
+      && clientTicks >= CLIENT_LOAD_TIMEOUT_TICKS);
   }
 
   private void failOrShowCaptcha(final String debug) {

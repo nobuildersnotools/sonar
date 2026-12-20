@@ -25,6 +25,7 @@ import lombok.ToString;
 import org.jetbrains.annotations.NotNull;
 import xyz.jonesdev.sonar.api.antibot.protocol.ProtocolVersion;
 import xyz.jonesdev.sonar.common.protocol.packets.configuration.FinishConfigurationPacket;
+import xyz.jonesdev.sonar.common.protocol.packets.configuration.KnownPacksPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.configuration.RegistryDataPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.configuration.UpdateTagsPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.handshake.HandshakePacket;
@@ -79,6 +80,9 @@ public enum SonarPacketRegistry {
       clientbound.register(UpdateTagsPacket.class, UpdateTagsPacket::new,
         map(0x0D, MINECRAFT_1_20_5, true),
         map(0x0E, MINECRAFT_26_3, true));
+      clientbound.register(KnownPacksPacket.class, KnownPacksPacket::new,
+        map(0x0E, MINECRAFT_1_20_5, true),
+        map(0x0F, MINECRAFT_26_3, true));
 
       serverbound.register(ClientInformationPacket.class, ClientInformationPacket::new,
         map(0x00, MINECRAFT_1_20_2, false));
@@ -91,6 +95,8 @@ public enum SonarPacketRegistry {
       serverbound.register(KeepAlivePacket.class, KeepAlivePacket::new,
         map(0x03, MINECRAFT_1_20_2, false),
         map(0x04, MINECRAFT_1_20_5, false));
+      serverbound.register(KnownPacksPacket.class, KnownPacksPacket::new,
+        map(0x07, MINECRAFT_1_20_5, false));
     }
   },
   GAME {
@@ -507,6 +513,11 @@ public enum SonarPacketRegistry {
         map(0x0B, MINECRAFT_1_21_2, false),
         map(0x0C, MINECRAFT_1_21_6, false),
         map(0x0D, MINECRAFT_26_1, false));
+      // minecraft:player_loaded
+      serverbound.register(PlayerLoadedPacket.class, PlayerLoadedPacket::new,
+        map(0x2A, MINECRAFT_1_21_4, false),
+        map(0x2B, MINECRAFT_1_21_6, false),
+        map(0x2C, MINECRAFT_26_1, false));
       // minecraft:set_carried_item
       serverbound.register(SetHeldItemPacket.class, SetHeldItemPacket::new,
         map(0x09, MINECRAFT_1_7_2, false),

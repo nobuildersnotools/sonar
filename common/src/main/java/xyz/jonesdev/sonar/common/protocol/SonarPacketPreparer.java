@@ -37,6 +37,7 @@ import xyz.jonesdev.sonar.common.protocol.dimension.DimensionRegistry;
 import xyz.jonesdev.sonar.common.protocol.dimension.DimensionType;
 import xyz.jonesdev.sonar.common.protocol.entity.EntityType;
 import xyz.jonesdev.sonar.common.protocol.item.ItemType;
+import xyz.jonesdev.sonar.common.protocol.packets.configuration.KnownPacksPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.configuration.RegistryDataPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.configuration.UpdateTagsPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.login.LoginSuccessPacket;
@@ -44,6 +45,9 @@ import xyz.jonesdev.sonar.common.protocol.packets.play.*;
 import xyz.jonesdev.sonar.common.util.ComponentHolder;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
@@ -113,6 +117,17 @@ public class SonarPacketPreparer {
   public final SonarPacket TAGS_UPDATE_26_3 = UpdateTagsPacket.of(DimensionRegistry.TAGS_26_3);
   public final SonarPacket TAGS_UPDATE_26_4 = UpdateTagsPacket.of(DimensionRegistry.TAGS_26_4);
   public final SonarPacket START_WRITING_CHUNKS = new GameEventPacket(13, 0);
+  // Releases that share their protocol version with the release the ProtocolVersion is named after
+  private final Map<ProtocolVersion, String> HOTFIX_RELEASES = Map.of(
+    ProtocolVersion.MINECRAFT_1_20_5, "1.20.6",
+    ProtocolVersion.MINECRAFT_1_21, "1.21.1",
+    ProtocolVersion.MINECRAFT_1_21_2, "1.21.3",
+    ProtocolVersion.MINECRAFT_1_21_7, "1.21.8",
+    ProtocolVersion.MINECRAFT_1_21_9, "1.21.10",
+    ProtocolVersion.MINECRAFT_26_1, "26.1.1");
+  // A core data pack for a version of Minecraft that does not exist (and never will)
+  private final KnownPacksPacket.KnownPack DECOY_KNOWN_PACK = KnownPacksPacket.KnownPack.core(
+    "1." + (100 + RANDOM.nextInt(900)));
   public final static SonarPacket INVALID_HELD_ITEM_SLOT = new SetHeldItemPacket(-1);
   public final SonarPacket RANDOM_KEEP_ALIVE = new SonarPacketSnapshot(new KeepAlivePacket(RANDOM.nextInt()));
   public static final SonarPacket SPAWN_BOAT_ENTITY = new SonarPacketSnapshot(new SpawnEntityPacket(
@@ -310,6 +325,20 @@ public class SonarPacketPreparer {
       return TAGS_UPDATE_26_1;
     }
     return null; // apparently doesn't crash the client; we're safe... for now.
+  }
+
+  public static @NotNull List<KnownPacksPacket.KnownPack> getVanillaKnownPacks(
+    final @NotNull ProtocolVersion protocolVersion) {
+    final KnownPacksPacket.KnownPack corePack = KnownPacksPacket.KnownPack.core(protocolVersion.getName());
+    final String hotfixRelease = HOTFIX_RELEASES.get(protocolVersion);
+    return hotfixRelease == null ? List.of(corePack) : List.of(corePack, KnownPacksPacket.KnownPack.core(hotfixRelease));
+  }
+
+  public static @NotNull SonarPacket getKnownPacksPacket(final @NotNull ProtocolVersion protocolVersion) {
+    // Vanilla clients only select the packs they actually know, so they will never select the decoy
+    final List<KnownPacksPacket.KnownPack> knownPacks = new ArrayList<>(getVanillaKnownPacks(protocolVersion));
+    knownPacks.add(DECOY_KNOWN_PACK);
+    return new KnownPacksPacket(knownPacks);
   }
 
   public static SonarPacket[] getRegistryPackets(final @NotNull ProtocolVersion protocolVersion) {
