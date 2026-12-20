@@ -131,6 +131,14 @@ public abstract class SonarBootstrap<T> implements Sonar {
 
   public abstract void enable();
 
+  /**
+   * @return the time (in milliseconds) the platform waits before it accepts
+   * another login from the same IP address, or 0 if it doesn't limit logins
+   */
+  public long getLoginRatelimit() {
+    return 0L;
+  }
+
   public final void reload() {
     // Load the configuration
     getConfig().load();

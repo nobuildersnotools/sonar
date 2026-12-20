@@ -31,6 +31,7 @@ import xyz.jonesdev.sonar.common.protocol.packets.login.LoginAcknowledgedPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.play.ClientInformationPacket;
 import xyz.jonesdev.sonar.common.protocol.packets.play.KeepAlivePacket;
 import xyz.jonesdev.sonar.common.protocol.packets.play.PluginMessagePacket;
+import xyz.jonesdev.sonar.common.util.EaglerConnection;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -78,6 +79,11 @@ public final class LoginHandler extends VerificationHandler {
 
       // Immediately verify the player if they do not need any configuration (pre-1.20.2)
       if (expectedKeepAliveId != 0) {
+        // EaglerXServer only sends our packets once the client has finished the Eagler handshake
+        if (user.isEagler()) {
+          validateEaglerConnection();
+        }
+
         if (user.getProtocolVersion().lessThan(ProtocolVersion.MINECRAFT_1_20_2)) {
           markSuccess();
         } else {
@@ -187,6 +193,46 @@ public final class LoginHandler extends VerificationHandler {
       // Pass the player to the next verification handler
       final GravityHandler gravityHandler = new GravityHandler(user, this);
       user.channel().pipeline().get(SonarPacketDecoder.class).setListener(gravityHandler);
+    }
+  }
+
+  /**
+   * Validates the data the client sent during the Eagler handshake (before Sonar received the login).
+   * <br>
+   * Every Eaglercraft client needs a skin, so clients always upload one during the handshake.
+   * The official EaglercraftX 1.8 and Eaglercraft 1.12.2 clients also always upload their cape;
+   * if they use handshake v4 or newer, they also always upload the UUID of their client brand.
+   * Other (modern) Eaglercraft clients don't necessarily do this, so we only check their skin.
+   * <a href="https://github.com/Eaglercraft-Archive/EaglercraftX-1_8-workspace/blob/main/src/main/java/net/lax1dude/eaglercraft/v1_8/socket/protocol/handshake/HandshakerInstance.java">HandshakerInstance</a>
+   */
+  private void validateEaglerConnection() {
+    final EaglerConnection eagler = EaglerConnection.of(user.channel());
+    // Skip these checks if EaglerXServer doesn't provide the information we need
+    if (eagler == null) {
+      return;
+    }
+
+    // We don't know what the legacy (v1) handshake sends, so we only check newer handshakes
+    if (eagler.getHandshakeProtocol() >= 2) {
+      checkState(eagler.hasProfileData("skin_v1") || eagler.hasProfileData("skin_v2"),
+        "didn't send eagler skin " + eagler.getProfileData().keySet());
+      if (user.getProtocolVersion().equals(ProtocolVersion.MINECRAFT_1_8)
+        || user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_1_12)
+        && user.getProtocolVersion().lessThanOrEquals(ProtocolVersion.MINECRAFT_1_12_2)) {
+        checkState(eagler.hasProfileData("cape_v1"),
+          "didn't send eagler cape " + eagler.getProfileData().keySet());
+        if (eagler.getHandshakeProtocol() >= 4) {
+          final byte[] brandUUID = eagler.getProfileData("brand_uuid_v1");
+          checkState(brandUUID != null && brandUUID.length == 16,
+            "didn't send eagler brand " + eagler.getProfileData().keySet());
+        }
+      }
+    }
+
+    // Browsers always send an Origin header when opening a WebSocket connection.
+    // This header can easily be spoofed, so we only make the player solve the CAPTCHA.
+    if (eagler.getOrigin() == null) {
+      user.setForceCaptcha(true);
     }
   }
 

@@ -169,6 +169,11 @@ verification:
     # Als u forced hosts gebruikt (use-handshake-hostname: true), stelt u dit in op
     # de poort waarop de proxy luistert (de "bind"-poort in uw proxyconfiguratie).
     destination-port: 25565
+    # Eaglercraft-spelers kunnen niet worden overgebracht, maar Eaglercraft-clients kunnen worden doorgestuurd
+    # naar een WebSocket-adres, zodat ze na het slagen van de verificatie automatisch opnieuw verbinden.
+    # Voer het adres in dat spelers normaal gebruiken om verbinding te maken, bijvoorbeeld "wss://play.my-server.com/".
+    # Laat dit leeg om Eagler-spelers in plaats daarvan te verbreken met het bericht dat de verificatie is geslaagd.
+    eagler-redirect-url: ""
 
   # De spelmodus van de speler tijdens verificatie
   # Mogelijke typen: SURVIVAL, CREATIVE, ADVENTURE
@@ -195,7 +200,7 @@ verification:
   debug-xyz-positions: false
   # Moet Sonar ook EaglercraftX-spelers controleren?
   # Deze functie is experimenteel en kan problemen veroorzaken.
-  check-eagler-players: false
+  check-eagler-players: true
   # Moet Sonar ook Geyser (Bedrock) spelers controleren?
   # Deze functie is experimenteel en kan problemen veroorzaken
   # Als dit is uitgeschakeld, worden Bedrock-spelers overgeslagen

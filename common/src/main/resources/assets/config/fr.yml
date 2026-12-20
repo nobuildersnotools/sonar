@@ -169,6 +169,11 @@ verification:
     # Si vous utilisez forced hosts (use-handshake-hostname: true), définissez ce port sur
     # le port d'écoute du proxy (le port "bind" dans la configuration de votre proxy).
     destination-port: 25565
+    # Les joueurs Eaglercraft ne peuvent pas être transférés, mais les clients Eaglercraft peuvent être redirigés
+    # vers une adresse WebSocket, afin qu'ils se reconnectent automatiquement une fois la vérification réussie.
+    # Entrez l'adresse que les joueurs utilisent normalement pour se connecter, par exemple "wss://play.my-server.com/".
+    # Laissez ce champ vide pour plutôt déconnecter les joueurs Eagler avec le message de vérification réussie.
+    eagler-redirect-url: ""
 
   # Le mode de jeu du joueur pendant la vérification
   # Types possibles : SURVIVAL, CREATIVE, ADVENTURE
@@ -199,7 +204,7 @@ verification:
   check-geyser-players: false
   # Sonar devrait-il également vérifier les joueurs EaglercraftX ?
   # Cette fonctionnalité est expérimentale et peut causer des problèmes.
-  check-eagler-players: false
+  check-eagler-players: true
   # Temps écoulé depuis que le joueur a cessé d'envoyer des paquets avant de se déconnecter
   # (Cette valeur représente le temps en millisecondes : 1 seconde = 1000 millisecondes)
   read-timeout: 8000

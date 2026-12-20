@@ -164,6 +164,11 @@ verification:
     # 如果您使用 forced hosts (use-handshake-hostname: true), 请将此设置为
     # 代理服务器监听的端口 (代理配置中的 "bind" 端口)。
     destination-port: 25565
+    # Eaglercraft 玩家无法被转移, 但 Eaglercraft 客户端可以被重定向到
+    # WebSocket 地址, 这样他们在通过验证后会自动重新连接。
+    # 请输入玩家正常连接时使用的地址, 例如 "wss://play.my-server.com/"。
+    # 留空则改为使用验证成功消息断开 Eagler 玩家的连接。
+    eagler-redirect-url: ""
 
   # 玩家正在验证时所使用的游戏模式
   # 可用类型: SURVIVAL, CREATIVE, ADVENTURE
@@ -194,7 +199,7 @@ verification:
   check-geyser-players: false
   # 声纳是否也应检测 EaglercraftX 玩家?
   # 此功能尚在试验阶段, 可能引发问题
-  check-eagler-players: false
+  check-eagler-players: true
   # 播放器断开连接前停止发送数据包的时间
   # (该值为毫秒. 1秒等于1000毫秒.)
   read-timeout: 8000

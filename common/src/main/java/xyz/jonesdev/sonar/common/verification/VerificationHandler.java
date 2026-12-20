@@ -33,11 +33,14 @@ import xyz.jonesdev.sonar.common.protocol.SonarPacketEncoder;
 import xyz.jonesdev.sonar.common.protocol.SonarPacketListener;
 import xyz.jonesdev.sonar.common.protocol.packets.play.TransferPacket;
 import xyz.jonesdev.sonar.common.statistics.GlobalSonarStatistics;
+import xyz.jonesdev.sonar.common.boot.SonarBootstrap;
+import xyz.jonesdev.sonar.common.util.EaglerConnection;
 import xyz.jonesdev.sonar.common.util.EaglerUtil;
 import xyz.jonesdev.sonar.common.util.ProtocolUtil;
 import xyz.jonesdev.sonar.common.util.exception.QuietDecoderException;
 
 import java.util.Random;
+import java.util.concurrent.TimeUnit;
 
 @RequiredArgsConstructor
 public abstract class VerificationHandler implements SonarPacketListener {
@@ -55,12 +58,14 @@ public abstract class VerificationHandler implements SonarPacketListener {
     // Call the VerifySuccessEvent for external API usage
     Sonar.get0().getEventManager().publish(new UserVerifySuccessEvent(user));
 
-    // If enabled, transfer the player back to the origin server.
-    // This feature was introduced by Mojang in Minecraft version 1.20.5.
-    if (user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_1_20_5)
+    if (user.isEagler() && redirectEaglerPlayer()) {
+      // The Eagler player reconnects to the server on their own
+    } else if (user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_1_20_5)
       && Sonar.get0().getConfig().getGeneralConfig().getBoolean("verification.transfer.enabled")) {
       // Use the original handshake hostname if configured and available (for forced hosts / proxy setups),
       // otherwise fall back to the configured destination host.
+      // If enabled, transfer the player back to the origin server.
+      // This feature was introduced by Mojang in Minecraft version 1.20.5.
       final String hostname = user.getHostname();
       final boolean useHandshake = Sonar.get0().getConfig().getGeneralConfig()
         .getBoolean("verification.transfer.use-handshake-hostname");
@@ -89,6 +94,48 @@ public abstract class VerificationHandler implements SonarPacketListener {
       Sonar.get0().getConfig().getMessagesConfig().getString("verification.logs.successful")
         .replace("<username>", user.getUsername())
         .replace("<time-taken>", user.getLoginTimer().toString()));
+  }
+
+  /**
+   * Eagler players cannot be transferred, but EaglercraftX 1.8 clients can be redirected
+   * to the server's WebSocket address, which makes them reconnect automatically.
+   *
+   * @return whether the player is being redirected
+   */
+  private boolean redirectEaglerPlayer() {
+    final String url = Sonar.get0().getConfig().getVerification().getEaglerRedirectUrl();
+    if (url.isEmpty()) {
+      return false;
+    }
+    final EaglerConnection eagler = EaglerConnection.of(user.channel());
+    if (eagler == null || !eagler.supportsRedirect(user.getProtocolVersion())) {
+      return false;
+    }
+    // The proxy rejects another login from the same IP address within its login rate limit,
+    // so we have to wait until the player is allowed to log in again before redirecting them.
+    final long ratelimit = ((SonarBootstrap<?>) Sonar.get0()).getLoginRatelimit();
+    final long delay = ratelimit > 0L ? Math.max(0L, ratelimit + 250L - user.getLoginTimer().delay()) : 0L;
+    // Don't keep the player waiting long enough for the read timeout to disconnect them
+    if (delay >= Sonar.get0().getConfig().getVerification().getReadTimeout() / 2) {
+      return false;
+    }
+    // Ignore all packets the client still sends before reconnecting
+    user.channel().pipeline().get(SonarPacketDecoder.class).setListener(null);
+    user.channel().eventLoop().schedule(() -> {
+      if (!user.channel().isActive()) {
+        return;
+      }
+      // Eagler messages aren't Minecraft packets, so they are written past our packet encoder
+      user.write(EaglerUtil.createRedirectMessage(user.channel().alloc(),
+        eagler.getHandshakeProtocol(), user.getProtocolVersion(), url));
+      // Players can disable redirects in their client; disconnect them if they are still connected
+      user.channel().eventLoop().schedule(() -> {
+        if (user.channel().isActive()) {
+          user.disconnect(Sonar.get0().getConfig().getVerification().getVerificationSuccess());
+        }
+      }, 3L, TimeUnit.SECONDS);
+    }, delay, TimeUnit.MILLISECONDS);
+    return true;
   }
 
   protected final void fail(final @NotNull String reason) {

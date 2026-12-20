@@ -169,6 +169,11 @@ verification:
     # If you are using forced hosts (use-handshake-hostname: true), set this to
     # the port the proxy is listening on (the "bind" port in your proxy config).
     destination-port: 25565
+    # Eaglercraft players cannot be transferred, but Eaglercraft clients can be redirected
+    # to a WebSocket address, so they reconnect automatically after passing the verification.
+    # Enter the address players normally use to connect, for example "wss://play.my-server.com/".
+    # Leave this empty to disconnect Eagler players with the verification success message instead.
+    eagler-redirect-url: ""
 
   # The gamemode of the player during verification
   # Possible types: SURVIVAL, CREATIVE, ADVENTURE
@@ -202,7 +207,7 @@ verification:
   # Eaglercraft 1.5.2 players (EaglerXRewind) are always skipped, as their packets are translated.
   # If EaglerXServer is behind a reverse proxy (nginx, Caddy, Cloudflare, ...), enable forward_ip
   # in its listener config; otherwise, all Eagler players share the same IP address.
-  check-eagler-players: false
+  check-eagler-players: true
   # The time since the player stopped sending packets before disconnecting
   # (This value represents the time in milliseconds: 1 second = 1000 milliseconds)
   read-timeout: 8000

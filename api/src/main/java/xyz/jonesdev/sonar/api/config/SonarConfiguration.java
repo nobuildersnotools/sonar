@@ -203,6 +203,13 @@ public final class SonarConfiguration {
 
     verification.checkGeyser = generalConfig.getBoolean("verification.check-geyser-players");
     verification.checkEagler = generalConfig.getBoolean("verification.check-eagler-players");
+    verification.eaglerRedirectUrl = generalConfig.getString("verification.transfer.eagler-redirect-url").trim();
+    if (!verification.eaglerRedirectUrl.isEmpty()
+      && !verification.eaglerRedirectUrl.startsWith("ws://")
+      && !verification.eaglerRedirectUrl.startsWith("wss://")) {
+      Sonar.get0().getLogger().warn("The Eagler redirect URL must start with ws:// or wss://; ignoring it.");
+      verification.eaglerRedirectUrl = "";
+    }
     verification.logConnections = generalConfig.getBoolean("verification.log-connections");
     verification.logDuringAttack = generalConfig.getBoolean("verification.log-during-attack");
     verification.debugXYZPositions = generalConfig.getBoolean("verification.debug-xyz-positions");
@@ -424,6 +431,7 @@ public final class SonarConfiguration {
     private int timeOfDay;
     private boolean checkGeyser;
     private boolean checkEagler;
+    private String eaglerRedirectUrl;
     private boolean logConnections;
     private boolean logDuringAttack;
     private boolean debugXYZPositions;

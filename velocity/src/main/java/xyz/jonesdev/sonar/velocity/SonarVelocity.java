@@ -52,6 +52,11 @@ public final class SonarVelocity extends SonarBootstrap<SonarVelocityPlugin> {
   }
 
   @Override
+  public long getLoginRatelimit() {
+    return getPlugin().getServer().getConfiguration().getLoginRatelimit();
+  }
+
+  @Override
   @Deprecated
   public @NotNull Audience sender(final @NotNull Object object) {
     // We don't have to do this on Velocity since all command senders are also audiences.
