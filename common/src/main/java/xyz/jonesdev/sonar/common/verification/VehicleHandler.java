@@ -42,6 +42,8 @@ public final class VehicleHandler extends VerificationHandler {
   private int expectedKeepAliveId;
   private int rotations, inputs, paddles, vehicleMoves;
   private double boatMotion, boatY = IN_AIR_Y_POSITION;
+  // Whether the first VehicleMove packet reported the exact spawn position of the boat
+  private boolean stationaryFirstMove;
 
   @RequiredArgsConstructor
   private enum State {
@@ -84,10 +86,18 @@ public final class VehicleHandler extends VerificationHandler {
           final double lastBoatY = boatY;
           boatY = vehicleMove.getY();
           boatMotion = boatY - lastBoatY;
-          final double predicted = lastBoatMotion - 0.03999999910593033D;
-          final double difference = Math.abs(boatMotion - predicted);
-          // Check if the difference between the predicted and actual motion is too large
-          checkState(difference < 1e-7, "bad vehicle gravity: " + predicted + "/" + boatMotion);
+
+          // Some clients (mostly Eaglercraft) report the position of the boat once before it starts falling.
+          // Tolerate this for the very first packet only; the boat has to fall correctly from there on.
+          if (vehicleMoves == 0 && boatMotion == 0) {
+            stationaryFirstMove = true;
+          } else {
+            final double predicted = lastBoatMotion - 0.03999999910593033D;
+            final double difference = Math.abs(boatMotion - predicted);
+            // Check if the difference between the predicted and actual motion is too large
+            checkState(difference < 1e-7, "bad vehicle gravity: " + predicted + "/" + boatMotion
+              + " (move " + (vehicleMoves + 1) + ")");
+          }
 
           vehicleMoves++;
         }
@@ -136,6 +146,7 @@ public final class VehicleHandler extends VerificationHandler {
     waitingForStateChange = true;
     expectedKeepAliveId = RANDOM.nextInt();
     rotations = inputs = paddles = vehicleMoves = 0;
+    stationaryFirstMove = false;
     user.delayedWrite(new KeepAlivePacket(expectedKeepAliveId));
     user.channel().flush();
   }
@@ -186,8 +197,10 @@ public final class VehicleHandler extends VerificationHandler {
 
     // Check if we've received more than the minimum number of packets
     final int minimumPackets = Sonar.get0().getConfig().getVerification().getVehicle().getMinimumPackets();
+    // A stationary first move doesn't prove anything, so it must not count towards the minimum
+    final int verifiedMoves = stationaryFirstMove ? vehicleMoves - 1 : vehicleMoves;
     if (inputs > minimumPackets && rotations > minimumPackets
-      && paddles > minimumPackets && vehicleMoves > minimumPackets) {
+      && paddles > minimumPackets && verifiedMoves > minimumPackets) {
       // Move on to the next stage
       user.delayedWrite(REMOVE_VEHICLE);
       prepareForNextState(state == State.IN_BOAT ? State.IN_AIR_AFTER_BOAT : State.IN_AIR_AFTER_MINECART);
