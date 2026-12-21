@@ -34,11 +34,14 @@ public final class GravityHandler extends VerificationHandler {
   // is not perfectly in sync with the ClientTickEnd packets, we need to give the client some leeway.
   private static final int CLIENT_LOAD_TIMEOUT_TICKS = 50;
 
+  private static final double MOTION_TOLERANCE = 1e-7;
+
   public GravityHandler(final @NotNull SonarUser user,
                         final @NotNull LoginHandler preJoinHandler) {
     super(user);
 
     this.preJoinHandler = preJoinHandler;
+    this.fallPosition = fallPositions[RANDOM.nextInt(fallPositions.length)];
     // Client can send movement packet without first position-and-rot packet (usually caused by teleport, < 26.3 Java)
     // 26.3+ client will no longer send movement packet for teleports. (positions included in teleport confirm)
     this.canFall = user.isGeyser() || user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_26_3);
@@ -64,11 +67,11 @@ public final class GravityHandler extends VerificationHandler {
     }
     // Teleport the player to the position where we're starting to check them
     if (user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_1_8)) {
-      user.delayedWrite(spawnPosition);
-      user.delayedWrite(fallStartPosition);
+      user.delayedWrite(fallPosition.getSpawn());
+      user.delayedWrite(fallPosition.getStart());
     } else {
       // 1.7.2-1.7.10 clients do not have relative teleports
-      user.delayedWrite(fallStartPositionLegacy);
+      user.delayedWrite(fallPosition.getStartLegacy());
     }
     // 1.20.3+ introduced game events
     // Make sure the client knows that we're sending chunks next
@@ -102,6 +105,7 @@ public final class GravityHandler extends VerificationHandler {
   }
 
   private final LoginHandler preJoinHandler;
+  private final FallPosition fallPosition;
   private final boolean enableGravityCheck, enableCollisionsCheck, enableLoadingCheck;
   private boolean teleported, canFall, checkMovement, expectClientTick, expectTeleportPosRot, playerLoaded;
   private double y, deltaY, blockHeight;
@@ -115,6 +119,9 @@ public final class GravityHandler extends VerificationHandler {
       final SetPlayerPositionRotationPacket position = (SetPlayerPositionRotationPacket) packet;
       if (teleported) {
         handleMovement(position.getX(), position.getY(), position.getZ(), position.isOnGround(), true);
+        if (!teleported) {
+          return;
+        }
       } else if (user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_26_3)) {
         return;
       } else if (user.getProtocolVersion().equals(ProtocolVersion.MINECRAFT_1_21_2)) {
@@ -131,6 +138,9 @@ public final class GravityHandler extends VerificationHandler {
       if (teleported) {
         final SetPlayerPositionPacket position = (SetPlayerPositionPacket) packet;
         handleMovement(position.getX(), position.getY(), position.getZ(), position.isOnGround(), false);
+        if (!teleported) {
+          return;
+        }
       } else if (user.getProtocolVersion().greaterThanOrEquals(ProtocolVersion.MINECRAFT_26_3)) {
         return;
       }
@@ -236,11 +246,11 @@ public final class GravityHandler extends VerificationHandler {
       // Check if the packet has characteristics of a packet after a teleport
       checkState(rotated, "illegal movement packet order");
       checkState(!onGround, "illegal ground state on teleport");
-      checkState(x == SPAWN_X_POSITION, "invalid x: " + x);
-      checkState(z == SPAWN_Z_POSITION, "invalid z: " + z);
+      checkState(x == fallPosition.getX(), "invalid x: " + x);
+      checkState(z == fallPosition.getZ(), "invalid z: " + z);
 
       // Synchronize the Y coordinate
-      this.y = dynamicSpawnYPosition;
+      this.y = fallPosition.getY();
       checkMovement = true;
 
       // Send the welcome message to the player
@@ -271,8 +281,10 @@ public final class GravityHandler extends VerificationHandler {
     }
 
     // Ensure that the player's Y coordinate is above the collision platform
-    if (y < PLATFORM_Y_POSITION) {
+    final double surfaceY = PLATFORM_Y_POSITION + blockHeight;
+    if (y < surfaceY - MOTION_TOLERANCE) {
       failOrShowCaptcha("fell through blocks: " + y + "/" + deltaY + "/" + movementTick);
+      return;
     }
 
     // The player is not allowed to move away from the collision platform.
@@ -305,29 +317,39 @@ public final class GravityHandler extends VerificationHandler {
       if (enableGravityCheck) {
         // Predict the player's current motion based on the last motion
         // https://minecraft.wiki/w/Entity#Motion_of_entities
-        final double predicted = (lastDeltaY - 0.08) * 0.98f;
+        final double predicted = predictMotion(lastDeltaY);
         final double difference = Math.abs(deltaY - predicted);
 
         // Check if the difference between the predicted and actual motion is too large
-        if (difference > 1e-7) {
+        if (difference > MOTION_TOLERANCE) {
           failOrShowCaptcha("incorrect gravity: " + predicted + "/ " + deltaY + "/" + y);
+          return;
         }
 
         // The player is obeying gravity, go on to the next stage if the collision check is disabled.
-        if (!enableCollisionsCheck && movementTick == maxMovementTick) {
+        if (!enableCollisionsCheck && movementTick == fallPosition.getMaxMovementTick()) {
           markSuccess();
         }
       }
     } else if (enableCollisionsCheck) {
       // Make sure the player has actually moved before reaching the platform
-      if (enableGravityCheck && ++movementTick < maxMovementTick) {
-        failOrShowCaptcha("illegal collision tick: " + movementTick + "/" + blockHeight);
+      if (enableGravityCheck) {
+        if (++movementTick < fallPosition.getMaxMovementTick()) {
+          failOrShowCaptcha("illegal collision tick: " + movementTick + "/" + blockHeight);
+          return;
+        }
+        // A collision can shorten the fall, but the player must be able to reach the surface this tick.
+        if (lastY + predictMotion(lastDeltaY) > surfaceY + MOTION_TOLERANCE) {
+          failOrShowCaptcha("unreachable collision: " + lastY + "/" + surfaceY + "/" + lastDeltaY);
+          return;
+        }
       }
       // Calculate the difference between the player's Y coordinate and the expected Y coordinate
-      final double collisionOffsetY = (PLATFORM_Y_POSITION + blockHeight) - y;
+      final double collisionOffsetY = surfaceY - y;
       // Make sure the player is actually colliding with the blocks and not only spoofing ground
       if (collisionOffsetY != 0) {
         failOrShowCaptcha("illegal collision: " + collisionOffsetY + "/" + y + "/" + blockHeight);
+        return;
       }
       // The player has collided with the blocks, go on to the next stage
       markSuccess();

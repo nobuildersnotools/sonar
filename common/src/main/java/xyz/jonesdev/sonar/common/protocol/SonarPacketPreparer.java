@@ -17,6 +17,7 @@
 
 package xyz.jonesdev.sonar.common.protocol;
 
+import lombok.Getter;
 import lombok.experimental.UtilityClass;
 import net.kyori.adventure.nbt.CompoundBinaryTag;
 import net.kyori.adventure.nbt.IntBinaryTag;
@@ -148,9 +149,7 @@ public class SonarPacketPreparer {
   public SonarPacket enterCodeMessage;
   public static SonarPacket joinGame;
   public SonarPacket defaultSpawnPosition;
-  public SonarPacket spawnPosition;
-  public SonarPacket fallStartPosition;
-  public SonarPacket fallStartPositionLegacy;
+  public FallPosition[] fallPositions;
   public SonarPacket blacklisted;
   public SonarPacket alreadyQueued;
   public SonarPacket alreadyVerifying;
@@ -161,7 +160,58 @@ public class SonarPacketPreparer {
   public SonarPacket[] xpCountdown;
   public SonarPacket updateTime;
 
-  public static int maxMovementTick, dynamicSpawnYPosition, maxTotalPacketsSent;
+  public static int maxTotalPacketsSent;
+
+  @Getter
+  public static final class FallPosition {
+    private final double x, y, z;
+    private final int maxMovementTick;
+    private final SonarPacket spawn, start, startLegacy;
+
+    private FallPosition(final double x, final double y, final double z, final int maxMovementTick,
+                         final SonarPacket spawn) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      this.maxMovementTick = maxMovementTick;
+      this.spawn = spawn;
+      this.start = new SonarPacketSnapshot(new SetPlayerPositionRotationPacket(
+        x, y - IN_AIR_Y_POSITION, z, 0, -90, SECOND_TELEPORT_ID, 1 << 1, false, false, true));
+      this.startLegacy = new SonarPacketSnapshot(new SetPlayerPositionRotationPacket(
+        x, y, z, 0, -90, 0, 0, false, false, true));
+    }
+  }
+
+  public double predictMotion(final double previousMotion) {
+    return (previousMotion - 0.08) * 0.98f;
+  }
+
+  private FallPosition[] prepareFallPositions(final int maxMovementTick) {
+    // Leave room for the tallest collision block (a 1.5 block wall) until the last required tick.
+    double motionY = 0, fallDistance = 0;
+    for (int i = 1; i < maxMovementTick; i++) {
+      motionY = predictMotion(motionY);
+      fallDistance -= motionY;
+    }
+    // Without collisions the player must also have room to complete the last tick in free fall.
+    final double minY = PLATFORM_Y_POSITION + Math.ceil(fallDistance + Math.max(1.5, -predictMotion(motionY)));
+
+    // Keep both teleports close to the center of the platform and use exactly representable offsets.
+    final List<FallPosition> positions = new ArrayList<>();
+    final double[] offsets = {-0.25, 0.25};
+    for (final double offsetX : offsets) {
+      for (final double offsetZ : offsets) {
+        final double x = SPAWN_X_POSITION + offsetX;
+        final double z = SPAWN_Z_POSITION + offsetZ;
+        final SonarPacket spawn = new SonarPacketSnapshot(new SetPlayerPositionRotationPacket(
+          x, IN_AIR_Y_POSITION, z, 0, 0, FIRST_TELEPORT_ID, 0, false, false, true));
+        for (final double offsetY : new double[]{0.125, 0.25, 0.5}) {
+          positions.add(new FallPosition(x, minY + offsetY, z, maxMovementTick, spawn));
+        }
+      }
+    }
+    return positions.toArray(new FallPosition[0]);
+  }
 
   public void prepare() {
     // Preload the packet registry to avoid CPU/RAM issues on 1st connection
@@ -188,29 +238,11 @@ public class SonarPacketPreparer {
       false, false, false, true, false));
 
     // Prepare the gravity check
-    maxMovementTick = Sonar.get0().getConfig().getVerification().getGravity().getMaxMovementTicks();
-
-    double motionY = 0, fallDistance = 0;
-
-    for (int i = 0; i < maxMovementTick; i++) {
-      motionY = (motionY - 0.1) * 0.98f;
-      fallDistance += Math.abs(motionY);
-    }
-
-    // Set the dynamic block and collide Y position based on the maximum fall distance
-    dynamicSpawnYPosition = PLATFORM_Y_POSITION + (int) Math.ceil(fallDistance);
+    final int maxMovementTick = Sonar.get0().getConfig().getVerification().getGravity().getMaxMovementTicks();
+    fallPositions = prepareFallPositions(maxMovementTick);
     defaultSpawnPosition = new SonarPacketSnapshot(new SetDefaultSpawnPositionPacket(
       "minecraft:overworld",
       SPAWN_X_POSITION, IN_AIR_Y_POSITION, SPAWN_Z_POSITION));
-    spawnPosition = new SonarPacketSnapshot(new SetPlayerPositionRotationPacket(
-      SPAWN_X_POSITION, IN_AIR_Y_POSITION, SPAWN_Z_POSITION,
-      0, 0, FIRST_TELEPORT_ID, 0, false, false, true));
-    fallStartPosition = new SonarPacketSnapshot(new SetPlayerPositionRotationPacket(
-      SPAWN_X_POSITION, dynamicSpawnYPosition - IN_AIR_Y_POSITION, SPAWN_Z_POSITION,
-      0, -90, SECOND_TELEPORT_ID, 1 << 1, false, false, true));
-    fallStartPositionLegacy = new SonarPacketSnapshot(new SetPlayerPositionRotationPacket(
-      SPAWN_X_POSITION, dynamicSpawnYPosition, SPAWN_Z_POSITION,
-      0, -90, 0, 0, false, false, true));
 
     // Prepare collision platform positions
     final int length = BLOCKS_PER_ROW / 2;
