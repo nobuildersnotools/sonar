@@ -129,6 +129,11 @@ verification:
       # This only works on Minecraft 1.9 and above.
       place-in-offhand: false
 
+    # Checks if the players only select the vanilla data packs of their version
+    known-packs:
+      # Should Sonar make the player solve a CAPTCHA if they fail the known packs check?
+      captcha-on-fail: false
+
     # Checks if the players are sending a valid client brand to the server
     client-brand:
       # Should Sonar check for valid client brands? (Recommended)

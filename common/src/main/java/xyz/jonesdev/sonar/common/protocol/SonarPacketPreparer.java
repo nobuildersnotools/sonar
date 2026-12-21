@@ -255,8 +255,7 @@ public class SonarPacketPreparer {
           Placeholder.component("prefix", Sonar.get0().getConfig().getPrefix())))));
     }
 
-    if (Sonar.get0().getConfig().getVerification().getMap().getTiming() != SonarConfiguration.Verification.Timing.NEVER
-      || Sonar.get0().getConfig().getVerification().getGravity().isCaptchaOnFail()) {
+    if (isCaptchaNeeded()) {
       enterCodeMessage = new SonarPacketSnapshot(new SystemChatPacket(new ComponentHolder(
         MiniMessage.miniMessage().deserialize(
           Sonar.get0().getConfig().getMessagesConfig().getString("verification.captcha.enter"),
@@ -314,6 +313,16 @@ public class SonarPacketPreparer {
       + Sonar.get0().getConfig().getVerification().getVehicle().getMinimumPackets() * 4
       + Sonar.get0().getConfig().getVerification().getMap().getMaxTries()
       + Sonar.get0().getConfig().getVerification().getMaxPacketCount();
+  }
+
+  /**
+   * @return whether any player could have to solve a CAPTCHA, meaning we have to prepare CAPTCHAs
+   */
+  private static boolean isCaptchaNeeded() {
+    final SonarConfiguration.Verification verification = Sonar.get0().getConfig().getVerification();
+    return verification.getMap().getTiming() != SonarConfiguration.Verification.Timing.NEVER
+      || verification.getGravity().isCaptchaOnFail()
+      || verification.getKnownPacks().isCaptchaOnFail();
   }
 
   public static @Nullable SonarPacket getTagsPacket(final @NotNull ProtocolVersion protocolVersion) {

@@ -128,6 +128,11 @@ verification:
       # This only works on Minecraft 1.9 and above.
       place-in-offhand: false
 
+    # Controleert of de speler alleen de vanilla datapakketten van zijn versie selecteert
+    known-packs:
+      # Moet Sonar de speler een CAPTCHA laten oplossen als hij niet slaagt voor de bekende pakketten controle?
+      captcha-on-fail: false
+
     # Controleert of de speler een geldig Minecraft-klantmerk naar de server verzendt
     client-brand:
       # Moet Sonar controleren op geldige Minecraft-klantmerk? (Aanbevolen)

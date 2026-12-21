@@ -106,11 +106,20 @@ public final class LoginHandler extends VerificationHandler {
 
       // Make sure we are expecting a KnownPacks packet
       checkState(waitingKnownPacks, "unexpected known packs");
-      // Vanilla clients only select the packs they actually have, which is the core pack of their version
-      checkState(knownPacks.size() == 1 && getVanillaKnownPacks(user.getProtocolVersion()).contains(knownPacks.get(0)),
-        "invalid known packs: " + knownPacks.size());
-
       waitingKnownPacks = false;
+
+      // Vanilla clients only select the packs they actually have, which is the core pack of their version
+      if (knownPacks.size() != 1 || !getVanillaKnownPacks(user.getProtocolVersion()).contains(knownPacks.get(0))) {
+        // Heavily modded clients and clients that translate between versions don't answer like vanilla clients,
+        // so the user can configure Sonar to make these players solve the CAPTCHA instead.
+        if (Sonar.get0().getConfig().getVerification().getKnownPacks().isCaptchaOnFail()) {
+          user.setForceCaptcha(true);
+        } else {
+          fail("invalid known packs: " + knownPacks.size());
+          return;
+        }
+      }
+
       writeConfiguration();
     } else if (packet instanceof FinishConfigurationPacket) {
       // Make sure the client only finishes the configuration after we did

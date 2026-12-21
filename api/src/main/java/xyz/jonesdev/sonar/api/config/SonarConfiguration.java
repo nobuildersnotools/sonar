@@ -193,6 +193,8 @@ public final class SonarConfiguration {
       }
     }
 
+    verification.knownPacks.captchaOnFail = generalConfig.getBoolean("verification.checks.known-packs.captcha-on-fail");
+
     verification.brand.enabled = generalConfig.getBoolean("verification.checks.client-brand.enabled");
     verification.brand.validRegex = Pattern.compile(generalConfig.getString("verification.checks.client-brand.valid-regex"));
     verification.brand.maxLength = generalConfig.getInt("verification.checks.client-brand.max-length");
@@ -377,6 +379,7 @@ public final class SonarConfiguration {
     private final Map map = new Map();
     private final Gravity gravity = new Gravity();
     private final Vehicle vehicle = new Vehicle();
+    private final KnownPacks knownPacks = new KnownPacks();
     private final Brand brand = new Brand();
 
     @Getter
@@ -396,6 +399,11 @@ public final class SonarConfiguration {
       private Timing collisionTiming;
       private boolean captchaOnFail;
       private int maxMovementTicks;
+    }
+
+    @Getter
+    public static final class KnownPacks {
+      private boolean captchaOnFail;
     }
 
     @Getter

@@ -129,6 +129,11 @@ verification:
       # This only works on Minecraft 1.9 and above.
       place-in-offhand: false
 
+    # Kontroluje, zda hráči vybírají pouze vanilla datové balíčky své verze
+    known-packs:
+      # Měl by Sonar přimět hráče, aby vyřešil CAPTCHA, pokud neuspějí při kontrole známých balíčků?
+      captcha-on-fail: false
+
     # Zkouší pokuď hráč posílá správný "client brand packet" serveru
     client-brand:
       # Měl by Sonar zkoušet pro validitu "client brandu"? (Doporučeno)

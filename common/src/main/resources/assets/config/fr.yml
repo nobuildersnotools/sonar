@@ -128,6 +128,11 @@ verification:
       # This only works on Minecraft 1.9 and above.
       place-in-offhand: false
 
+    # Vérifie si les joueurs sélectionnent uniquement les packs de données vanilla de leur version
+    known-packs:
+      # Sonar devrait-il faire résoudre un CAPTCHA au joueur s'il échoue à la vérification des packs connus ?
+      captcha-on-fail: false
+
     # Vérifie si le joueur envoie une marque client valide au serveur
     client-brand:
       # Sonar devrait-il vérifier les marques client valides ? (Recommandé)

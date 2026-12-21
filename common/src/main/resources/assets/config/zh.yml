@@ -126,6 +126,11 @@ verification:
       # This only works on Minecraft 1.9 and above.
       place-in-offhand: false
 
+    # 检查玩家是否只选择其版本的原版数据包
+    known-packs:
+      # 当玩家未通过已知数据包检查时 是否向他们发送地图验证码?
+      captcha-on-fail: false
+
     # 检查玩家是否正在向服务器发送有效的客户端标识符
     client-brand:
       # 是否启用此检查? (建议启用)
