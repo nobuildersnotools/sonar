@@ -123,8 +123,10 @@ public class SonarPacketPreparer {
     ProtocolVersion.MINECRAFT_1_21, "1.21.1",
     ProtocolVersion.MINECRAFT_1_21_2, "1.21.3",
     ProtocolVersion.MINECRAFT_1_21_7, "1.21.8",
-    ProtocolVersion.MINECRAFT_1_21_9, "1.21.10",
-    ProtocolVersion.MINECRAFT_26_1, "26.1.1");
+    ProtocolVersion.MINECRAFT_1_21_9, "1.21.10");
+  // Since 26.1, hotfixes are numbered <drop>.<n> and usually keep the protocol version of their drop
+  // (e.g. 26.1.1 and 26.1.2 both use protocol 775), so we can't rely on a hardcoded list of hotfixes.
+  private final int MAX_HOTFIX_RELEASES = 9;
   // A core data pack for a version of Minecraft that does not exist (and never will)
   private final KnownPacksPacket.KnownPack DECOY_KNOWN_PACK = KnownPacksPacket.KnownPack.core(
     "1." + (100 + RANDOM.nextInt(900)));
@@ -329,9 +331,31 @@ public class SonarPacketPreparer {
 
   public static @NotNull List<KnownPacksPacket.KnownPack> getVanillaKnownPacks(
     final @NotNull ProtocolVersion protocolVersion) {
-    final KnownPacksPacket.KnownPack corePack = KnownPacksPacket.KnownPack.core(protocolVersion.getName());
+    final List<KnownPacksPacket.KnownPack> knownPacks = new ArrayList<>();
+    knownPacks.add(KnownPacksPacket.KnownPack.core(protocolVersion.getName()));
     final String hotfixRelease = HOTFIX_RELEASES.get(protocolVersion);
-    return hotfixRelease == null ? List.of(corePack) : List.of(corePack, KnownPacksPacket.KnownPack.core(hotfixRelease));
+    if (hotfixRelease != null) {
+      knownPacks.add(KnownPacksPacket.KnownPack.core(hotfixRelease));
+    }
+    if (protocolVersion.greaterThanOrEquals(ProtocolVersion.MINECRAFT_26_1)) {
+      for (int i = 1; i <= MAX_HOTFIX_RELEASES; i++) {
+        final String release = protocolVersion.getName() + "." + i;
+        // Skip releases that have their own protocol version (e.g. 26.4.1)
+        if (!isProtocolVersionName(release)) {
+          knownPacks.add(KnownPacksPacket.KnownPack.core(release));
+        }
+      }
+    }
+    return knownPacks;
+  }
+
+  private static boolean isProtocolVersionName(final @NotNull String name) {
+    for (final ProtocolVersion protocolVersion : ProtocolVersion.values()) {
+      if (protocolVersion.getName().equals(name)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public static @NotNull SonarPacket getKnownPacksPacket(final @NotNull ProtocolVersion protocolVersion) {
