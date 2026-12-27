@@ -267,9 +267,6 @@ public final class GravityHandler extends VerificationHandler {
       checkState(hasClientLoaded(), "moved before loading: " + clientTicks);
     }
 
-    // NaN would otherwise slip through the gravity and collision checks below
-    checkState(Double.isFinite(y), "invalid y: " + y);
-
     // Calculate/store all necessary positions
     final double lastDeltaY = this.deltaY;
     final double lastY = this.y;
